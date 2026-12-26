@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Group rows and total them</title>
+<meta name="description" content="The pivot table people build by hand: group rows by one or more columns and get a count, sum, average, min, max or distinct count per group.">
+<style>
+:root{--ink:#14181c;--muted:#5d666f;--line:#e0e5e9;--accent:#1d4ed8;--bg:#f7f8fa;--card:#fff;--soft:#eef2fd}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:900px;margin:0 auto;padding:44px 20px 72px}
+h1{font-size:clamp(27px,4.2vw,38px);line-height:1.14;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-size:17px;margin:0 0 12px}
+h3{font-size:13px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.lede{color:var(--muted);margin:0 0 30px;max-width:64ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;margin:0 0 18px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:30px 16px;text-align:center;cursor:pointer;background:var(--card);transition:border-color .15s,background .15s}
+.drop:hover,.drop.hot{border-color:var(--accent);background:var(--soft)}
+.drop strong{display:block;font-size:16px;margin-bottom:4px}
+.drop span{color:var(--muted);font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+button{font:inherit;border-radius:9px;padding:9px 15px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover{background:#1a44bd;color:#fff}
+button.mode{border-radius:99px;padding:7px 16px;font-size:14px}
+button.mode.on{background:var(--accent);border-color:var(--accent);color:#fff}
+select,input[type=text],textarea{font:inherit;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:#fff;color:var(--ink);max-width:100%}
+input[type=text]{width:90px}
+textarea{width:100%;min-height:100px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+label.inline{display:inline-flex;gap:8px;align-items:center;font-size:14px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;max-height:320px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.hidden{display:none}
+.count{font-variant-numeric:tabular-nums;font-weight:600}
+.cols{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.cols label{display:inline-flex;gap:6px;align-items:center;font-size:14px;border:1px solid var(--line);border-radius:99px;padding:4px 12px;cursor:pointer;background:#fff}
+.cols label:hover{border-color:var(--accent)}
+footer{margin-top:34px;color:var(--muted);font-size:13px;line-height:1.6}
+footer a{color:var(--accent)}
+.note{font-size:13px;color:var(--muted);margin:10px 0 0}
+.warn{color:#8a4b00}
+select{max-width:340px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Group rows and total them</h1>
+  <p class="lede">The pivot table people build by hand every month. Pick the columns that make a group, pick what to add up, and get one row per group with a real total, plus a note on every cell it could not read as a number.</p>
+
+  <section class="card">
+    <div class="drop" id="drop">
+      <strong>Drop a CSV here</strong>
+      <span>or click to choose a file</span>
+    </div>
+    <input type="file" id="file" accept=".csv,.txt,text/csv,text/plain" class="hidden">
+    <p class="note hidden" id="encoding-note"></p>
+    <div class="row">
+      <button id="sample">Try it with a sample file</button>
+      <button id="paste-toggle">Paste instead</button>
+    </div>
+    <div id="paste-wrap" class="hidden" style="margin-top:14px">
+      <textarea id="paste" placeholder="region,rep,amount&#10;North,Ana,1240.50&#10;South,Ben,980"></textarea>
+      <div class="row"><button class="primary" id="paste-go">Use this text</button></div>
+    </div>
+  </section>
+
+  <section class="card hidden" id="workspace">
+    <h3>Group by</h3>
+    <div class="cols" id="group-columns"></div>
+    <p class="note">Tick more than one column to group on a combination, like region and month. Digits written in Arabic (&#1633;&#1634;&#1635;&#1636;) or Persian are read as ordinary digits, so a file straight out of an Arabic spreadsheet works.</p>
+
+    <h3>What to total</h3>
+    <div class="row" style="margin-top:0">
+      <label class="inline">Numbers in <select id="value-column"></select></label>
+    </div>
+    <div class="cols">
+      <label><input type="checkbox" id="measure-count" checked> Count rows</label>
+      <label><input type="checkbox" id="measure-sum" checked> Sum</label>
+      <label><input type="checkbox" id="measure-avg"> Average</label>
+      <label><input type="checkbox" id="measure-min"> Smallest</label>
+      <label><input type="checkbox" id="measure-max"> Largest</label>
+      <label><input type="checkbox" id="measure-distinct"> How many different values</label>
+    </div>
+
+    <div class="row">
+      <label class="inline"><input type="checkbox" id="ignore-case" checked> Treat Sales and sales as one group</label>
+      <label class="inline">Order
+        <select id="sort">
+          <option value="appearance">as they appear</option>
+          <option value="name">group name, A to Z</option>
+          <option value="value">biggest total first</option>
+          <option value="value-asc">smallest total first</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section class="card hidden" id="result">
+    <h2>Result</h2>
+    <p class="small" id="summary"></p>
+    <div class="scroll"><table id="preview"></table></div>
+    <p class="note" id="more"></p>
+    <div class="row">
+      <button class="primary" id="download">Download the CSV</button>
+      <button id="reset">Start over</button>
+    </div>
+  </section>
+
+  <footer>
+    Runs entirely in this page. Your file is never uploaded and there is no server behind it.
+    Source: <a href="https://github.com/Mr-Noor-aldeen/groupby">groupby</a>.
+    Part of a set of small tools for spreadsheet files: <a href="https://mr-noor-aldeen.github.io/csv-tools/">csv-tools</a>.
+  </footer>
+</main>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
